@@ -1,5 +1,8 @@
 # AvioWeave Interiors
 
+<img src="icon.svg" width="72" height="72" alt="icon" align="right">
+
+
 Procedurally generated, **walkable building interiors** for three.js, consistent with a building's
 real exterior footprint shape and known (or seed-derived) door/window positions.
 
