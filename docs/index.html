@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AvioWeave Interiors demo</title>
+<meta name="description" content="Procedurally generated walkable building interiors for three.js, consistent with a real exterior footprint and known door/window positions.">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }</script>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #15181c; color: #e7e9ec; display: flex; height: 100vh; }
+  aside { width: 300px; padding: 14px; box-sizing: border-box; overflow: auto; background: #1b1f24; border-right: 1px solid #2b3036; }
+  main { flex: 1; position: relative; }
+  canvas { display: block; width: 100%; height: 100%; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  p.lede { color: #9aa3ad; margin-top: 0; }
+  fieldset { border: 1px solid #2b3036; border-radius: 6px; margin-bottom: 10px; }
+  legend { padding: 0 6px; color: #9aa3ad; }
+  label { display: block; margin: 6px 0; }
+  select, button { width: 100%; padding: 6px; background: #22272d; color: #e7e9ec; border: 1px solid #343a42; border-radius: 4px; }
+  button { cursor: pointer; margin-top: 4px; }
+  #stats { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,.55); padding: 6px 10px; border-radius: 6px; font-size: 12px; max-width: 360px; }
+  code { color: #ffd37a; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>AvioWeave Interiors <small>demo</small></h1>
+  <p class="lede">Pick a footprint, generate its interior, and look at it from above or from inside.</p>
+  <fieldset>
+    <legend>Footprint</legend>
+    <label>Test fixture <select id="fixtureSel">
+      <option value="rectangle-house">Rectangle house</option>
+      <option value="l-shape-house">L-shape house</option>
+      <option value="church-twin-balcony" selected>Church (twin balcony)</option>
+    </select></label>
+    <button id="regen">Regenerate (same seed)</button>
+    <button id="newSeed">New random seed</button>
+  </fieldset>
+  <fieldset>
+    <legend>Camera</legend>
+    <label><input type="radio" name="cam" value="top" checked> Top-down (orbit)</label>
+    <label><input type="radio" name="cam" value="walk"> Inside, walking through the front door</label>
+  </fieldset>
+  <output id="stats">Generating…</output>
+  <p class="lede">Status: a real BSP room subdivision runs client-side (src/subdivide.js); nothing here
+    is a static mockup. See <a href="FORMAT.md">FORMAT.md</a> and the repo README for what's a proof
+    of concept vs. a stub (balcony/pulpit boxes are labelled placeholders).</p>
+</aside>
+<main>
+  <canvas id="scene"></canvas>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { generateFloorPlan, FIXTURES, buildFloorPlanMesh, CHURCH_GROUND_STUBS } from '../src/index.js';
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b1f24);
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(12, 20, 8);
+scene.add(sun);
+
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 500);
+const controls = new OrbitControls(camera, canvas);
+
+let group = null;
+let seedOverride = null;
+
+function resize() {
+  const w = canvas.clientWidth || window.innerWidth - 300, h = canvas.clientHeight || window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+function regenerate() {
+  const fixtureKey = document.getElementById('fixtureSel').value;
+  const input = { ...FIXTURES[fixtureKey] };
+  if (seedOverride != null) input.seed = seedOverride;
+  if (fixtureKey === 'church-twin-balcony') {
+    // ground-floor pulpit stub lives alongside the generated rooms, not inside floorplan.js itself
+    input.level1Boxes = [...(input.level1Boxes || [])];
+  }
+  const fp = generateFloorPlan(input);
+
+  if (group) scene.remove(group);
+  const built = buildFloorPlanMesh(fp, THREE);
+  group = built.group;
+  if (fixtureKey === 'church-twin-balcony') {
+    for (const stub of CHURCH_GROUND_STUBS) {
+      const shape = new THREE.Shape(stub.polygon.map(([x, z]) => new THREE.Vector2(x, z)));
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xdd8844, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+      mesh.position.y = 0.05;
+      mesh.name = `stub:${stub.label}`;
+      group.add(mesh);
+    }
+  }
+  scene.add(group);
+
+  const roomsWithWindows = new Set(fp.windows.map((w) => w.roomId)).size;
+  // innerHTML here is built only from our own generated numbers (seed/room/door counts), never
+  // from user-typed text, so there's no untrusted-content XSS surface.
+  document.getElementById('stats').innerHTML =
+    `seed <code>${fp.seed}</code> · rooms <code>${fp.rooms.length}</code> · doors <code>${fp.doors.length}</code>` +
+    ` · windows <code>${fp.windows.length}</code> (lighting <code>${roomsWithWindows}</code> distinct rooms)` +
+    ` · algorithm <code>${fp.meta.algorithm}</code>`;
+
+  const box = new THREE.Box3().setFromObject(group);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  window.__lastFootprintCenter = center;
+  window.__lastFootprintSize = size;
+  setCamera(document.querySelector('input[name=cam]:checked').value, fp, center, size);
+}
+
+function setCamera(mode, fp, center, size) {
+  if (mode === 'top') {
+    const d = Math.max(size.x, size.z) * 1.1 + 4;
+    camera.position.set(center.x, d, center.z + 0.01);
+    controls.target.copy(center);
+    controls.enabled = true;
+  } else {
+    // "walking through the front door": place camera just inside the foyer, looking inward.
+    const doorEntry = fp.doors.find((d) => d.kind === 'exterior');
+    const foyer = fp.rooms.find((r) => r.id === doorEntry?.b);
+    const at = doorEntry ? doorEntry.at : center;
+    const target = foyer ? foyer.center : center;
+    const dirX = target[0] - at[0], dirZ = target[1] - at[1];
+    const len = Math.hypot(dirX, dirZ) || 1;
+    camera.position.set(at[0] + (dirX / len) * 1.0, 1.6, at[1] + (dirZ / len) * 1.0);
+    controls.target.set(target[0], 1.5, target[1]);
+    controls.enabled = true;
+  }
+  controls.update();
+}
+
+document.getElementById('fixtureSel').addEventListener('change', () => { seedOverride = null; regenerate(); });
+document.getElementById('regen').addEventListener('click', regenerate);
+document.getElementById('newSeed').addEventListener('click', () => { seedOverride = Math.floor(Math.random() * 1e9); regenerate(); });
+document.querySelectorAll('input[name=cam]').forEach((el) => el.addEventListener('change', regenerate));
+
+resize();
+regenerate();
+(function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+</script>
+</body>
+</html>
