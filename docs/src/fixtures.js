@@ -45,8 +45,32 @@ export const CHURCH_GROUND_STUBS = [
   { label: 'pulpit', polygon: [[-2, 7], [2, 7], [2, 8.5], [-2, 8.5]], note: 'pulpit/altar placement hook -- avioweave/religious-institutions fills in real geometry' },
 ];
 
+/**
+ * Same rectangle house, a seed chosen to exercise every OPTIONAL residential feature at once
+ * (stairs + master ensuite + walk-in closet + 3 bedrooms), for test coverage of the rule system's
+ * optional branches -- see test/layout-rules.test.mjs.
+ */
+export const RECTANGLE_HOUSE_FULL_FEATURES = {
+  footprint: RECTANGLE_HOUSE.footprint,
+  seed: 295,
+  buildingKind: 'residential',
+};
+
+/**
+ * Same church footprint, a seed chosen to exercise both optional accessory rooms behind the
+ * pulpit (sacristy + bathroom) at once, for test coverage.
+ */
+export const CHURCH_TWO_ACCESSORY_ROOMS = {
+  footprint: CHURCH_TWIN_BALCONY.footprint,
+  seed: 3,
+  buildingKind: 'institutional',
+  frontFace: 0,
+};
+
 export const FIXTURES = {
   'rectangle-house': RECTANGLE_HOUSE,
   'l-shape-house': L_SHAPE_HOUSE,
   'church-twin-balcony': CHURCH_TWIN_BALCONY,
+  'rectangle-house-full-features': RECTANGLE_HOUSE_FULL_FEATURES,
+  'church-two-accessory-rooms': CHURCH_TWO_ACCESSORY_ROOMS,
 };

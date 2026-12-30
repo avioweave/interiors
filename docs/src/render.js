@@ -13,6 +13,17 @@
 
 const WALL_HEIGHT = 2.6;
 
+// Per-room-type floor tints so a top-down screenshot visibly shows the layout rules holding
+// (living room near the door, kitchen beside it, a hallway strip leading to bedrooms, etc.)
+// without needing text labels baked into the mesh.
+const ROOM_TYPE_COLORS = {
+  living_room: 0xc9a876, kitchen: 0x7aa892, hallway: 0xb7b2a6, bedroom: 0x8f9fc2,
+  master_bedroom: 0x6f84b8, bathroom: 0x7fc4d6, ensuite_bathroom: 0x5fa8bd,
+  walk_in_closet: 0xcaa6d8, stairs: 0xd6c25a, vestibule: 0xd9cdae, nave: 0x8a7a63,
+  sacristy: 0xb08a63, room: 0x8a7a63,
+};
+
+
 function segments(polygon) {
   return polygon.map((p, i) => [p, polygon[(i + 1) % polygon.length]]);
 }
@@ -83,8 +94,9 @@ export function buildFloorPlanMesh(floorPlan, THREE, opts = {}) {
 
   const rooms = {};
   for (const room of floorPlan.rooms) {
-    const fm = floorMesh(THREE, room.polygon, floorMat);
-    fm.name = `floor:${room.id}`;
+    const tint = ROOM_TYPE_COLORS[room.type] ?? null;
+    const fm = floorMesh(THREE, room.polygon, tint != null ? new THREE.MeshStandardMaterial({ color: tint, roughness: 1, side: THREE.DoubleSide }) : floorMat);
+    fm.name = `floor:${room.id}:${room.type || 'room'}`;
     group.add(fm);
     rooms[room.id] = fm;
   }
@@ -148,6 +160,38 @@ export function buildFloorPlanMesh(floorPlan, THREE, opts = {}) {
     const fm = floorMesh(THREE, stub.polygon, stubMat);
     fm.position.y = WALL_HEIGHT + 0.05;
     fm.name = `stub:${stub.label}`;
+    group.add(fm);
+  }
+
+  // Pew rows (church only): low benches, oriented so their long axis is across the aisle and
+  // their `facing` vector (toward the pulpit) is visible as which way the bench "opens".
+  const pewMat = opts.pewMaterial || new THREE.MeshStandardMaterial({ color: 0x5a3a24, roughness: 0.8 });
+  for (const pew of floorPlan.pews || []) {
+    const cx = pew.polygon.reduce((s, p) => s + p[0], 0) / pew.polygon.length;
+    const cz = pew.polygon.reduce((s, p) => s + p[1], 0) / pew.polygon.length;
+    let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+    const fx = pew.facing[0], fz = pew.facing[1]; // depth axis; width axis is perpendicular
+    const wx = -fz, wz = fx;
+    for (const p of pew.polygon) {
+      const u = (p[0] - cx) * fx + (p[1] - cz) * fz, v = (p[0] - cx) * wx + (p[1] - cz) * wz;
+      if (u < minU) minU = u; if (u > maxU) maxU = u; if (v < minV) minV = v; if (v > maxV) maxV = v;
+    }
+    const geo = new THREE.BoxGeometry(maxV - minV, 0.45, maxU - minU);
+    const mesh = new THREE.Mesh(geo, pewMat);
+    mesh.position.set(cx, 0.225, cz);
+    // local X (the box's `maxV-minV` dimension, the bench's long axis) must align with W (along
+    // the wall/aisle), not D (depth) -- rotating by D's angle here put every bench sideways.
+    mesh.rotation.y = -Math.atan2(wz, wx);
+    mesh.name = `pew:${pew.id}`;
+    group.add(mesh);
+  }
+
+  // Pulpit platform (church only): a low dais at the nave's far end, facing back toward the pews.
+  if (floorPlan.pulpit) {
+    const pulpitMat = opts.pulpitMaterial || new THREE.MeshStandardMaterial({ color: 0x8b2e2e, roughness: 0.6, side: THREE.DoubleSide });
+    const fm = floorMesh(THREE, floorPlan.pulpit.polygon, pulpitMat);
+    fm.position.y = 0.3;
+    fm.name = 'pulpit';
     group.add(fm);
   }
 
