@@ -22,32 +22,71 @@ interior-generation library two other repos plug into:
   duplicate the other's job: exterior shape stays in `buildings`, worship content stays in
   `religious-institutions`, room-subdivision/floor-plan/door-window consistency stays here.
 
-## Status: real proof of concept, not a vision doc
+## Status: real architectural layout rules, not unlabelled random subdivision
 
-This is genuinely generating floor plans today, not a mockup:
+Earlier versions of this repo ran a pure binary-space-partition split with no room-type concept
+at all, and connected *every* pair of adjacent leaf rooms with a door. That's why floor plans
+didn't make sense: bedrooms opened onto each other, bathrooms opened onto the kitchen, and nothing
+distinguished a living room from a closet. `src/layout.js` replaces that with real subdivision
+programs that encode Lewis's rules directly:
 
-- `generateFloorPlan()` (`src/floorplan.js`) runs a real binary-space-partition room subdivision
-  (`src/subdivide.js`) against the *actual* footprint polygon (rectangle, L-shape, or a
-  twelve-point church-with-wings shape all pass the same code path, no special-casing).
+- **Residential** (`planResidential`) — front door opens into the living room; the kitchen is
+  split off adjacent to it; a hallway (centered between two bedroom wings on a wide enough
+  footprint, single-loaded along one edge otherwise) bridges the living/kitchen zone to every
+  bedroom and a shared bathroom; the largest bedroom becomes the master and optionally gets its
+  own ensuite bathroom and/or walk-in closet; stairs are optionally carved at the entry/hallway
+  junction. No door is ever created directly from the living room (or kitchen) to a bedroom or the
+  bathroom — only through the hallway.
+- **Church** (`planChurch`) — a vestibule always buffers the exterior door from the nave (there is
+  never a direct exterior-door-to-nave connection); the nave is one large open room filled with
+  pew rows (`fp.pews`) oriented toward a pulpit zone (`fp.pulpit`) at the far end; optional
+  accessory rooms (bathroom/sacristy) are carved from the zone directly behind the pulpit and
+  connect only to the nave, never to the vestibule.
+
+Any other `buildingKind` (e.g. `'commercial'`) still falls back to the original unlabelled BSP
+split with "every touching pair gets a door" — no layout rules have been written for it yet.
+
+`test/layout-rules.test.mjs` asserts the rules directly (entry is the living room, kitchen has a
+door to living, every bedroom is reachable only via the hallway and never directly from
+living/kitchen, vestibule sits between the exterior door and the nave, pews face the pulpit,
+accessory rooms sit behind the pulpit and connect only to the nave) across 5 fixtures, 2 of them
+seeded specifically to exercise every optional feature (stairs + ensuite + walk-in closet; two
+church accessory rooms) at once.
+
+This is still genuinely generating floor plans, not a mockup:
+
 - Every known door/window ends up owned by a real generated room (`windows[].roomId`), verified by
-  a passing test for 3 different footprint shapes (`test/opening-consistency.test.mjs`).
-- `src/render.js` turns that floor plan into actual three.js wall/floor geometry, with a real gap
-  at the front door — confirmed by loading `docs/index.html` in a headless browser and inspecting
-  both a top-down and an inside/walking screenshot (not just reading the code).
+  a passing test for 5 different footprint/seed combinations (`test/opening-consistency.test.mjs`).
+- `src/render.js` turns that floor plan into actual three.js wall/floor geometry (tinted per room
+  type), pew benches, and a pulpit dais, with a real gap at the front door — confirmed by loading
+  `docs/index.html` in a headless browser (`test/browser-demo.mjs`) and inspecting real screenshots,
+  not just reading the code.
 - Determinism is tested directly: same seed + same footprint produces byte-identical floor-plan
   JSON across repeated runs (`test/determinism.test.mjs`).
 
-What's still a stub, explicitly:
-- **Pulpit, pew rows, and the twin-balcony seating** are labelled placeholder boxes
-  (`level1Boxes`, `CHURCH_GROUND_STUBS` in `src/fixtures.js`), not real furniture geometry. That's
-  `avioweave/religious-institutions`' job.
-- **No furniture at all** for houses/shops (kitchens, bathrooms sized/plumbed, closets) — rooms are
-  undifferentiated polygons today. A `tags` field exists per room for this to grow into.
+What's still a stub or a known limitation, explicitly:
+- **Stairs placement is naive** — one candidate location (front of the hallway), gated by a flat
+  40% seeded chance and a minimum hallway depth. No attempt to avoid stacking issues against an
+  upper floor, since there is no upper-floor plan to check against yet.
+- **Bedroom count tops out at 3** and is picked from a simple area heuristic, not tested beyond
+  1-3 bedrooms; a much larger footprint hasn't been exercised.
+- Room-size heuristics (kitchen ≈30-42% of the front zone's width, hallway 1.1-1.9m wide, bathroom/
+  bedroom depth minimums ~2m) are judgment calls tuned by eye against a handful of fixtures, not
+  derived from a building code or validated against real floor plans.
+- **Pulpit, pew rows, and the twin-balcony seating** are real generated geometry now (not stubs),
+  but still simple: a uniform-pitch grid of rectangular benches with a center aisle, no curved
+  rows, no choir loft, no organ/instrument placement. The twin-balcony upper-level boxes
+  (`level1Boxes`, `CHURCH_GROUND_STUBS` in `src/fixtures.js`) remain labelled placeholders for
+  `avioweave/religious-institutions`.
+- **No furniture at all** for houses/shops beyond room-type tinting — rooms are plain polygons.
 - **No second interior floor** beyond the church's balcony-stub level; multi-story residential/
   commercial interiors are future work.
 - **Holes/courtyards** in the footprint are not yet subdivided around (buildings supports holes;
   this repo's `normalizeFootprint` currently only consumes the outer ring).
 - Window geometry is a simple lit panel marker on the wall surface, not real glazing/muntins.
+- Only rectangular/box cuts are used (no diagonal walls); on a very irregular footprint a cut can
+  land outside the polygon, and the generator silently falls back to a smaller/simpler program
+  (logged in `fp.meta.layoutNotes`) rather than producing a broken layout.
 
 ## Quick start
 
@@ -91,20 +130,21 @@ regenerates a plausible layout using the *same placement math* buildings' `facad
 (`cellCenter`, the window-count formula, door-width defaults) — ported and cited line-by-line in
 `src/openings.js`, not reinvented.
 
-## Room-subdivision approach: BSP, not a grid
+## Room-subdivision approach: a rule-based layout program, with BSP as a fallback
 
-A rectangular grid only fits a bounding box. This library's entire point is respecting the real
-footprint shape, so `src/subdivide.js` recursively clips the polygon itself with half-planes
-(`clipHalfPlane`, ported from buildings' `polygon.js`) — an L-shaped interior produces an L-shaped
-room, a church's side wing produces a wing-shaped room, never a rectangle that overruns a wall.
-Each cut goes perpendicular to the longer local axis of the current piece's own oriented bounding
-box (`obb()`), so splits still read like a floor plan instead of ignoring the piece's shape.
+`src/layout.js`'s `planResidential`/`planChurch` cut the interior polygon along the entry wall's
+own depth/width axes (`clipHalfPlane`, ported from buildings' `polygon.js`) in a fixed program
+order that mirrors how a human lays a building out — "front zone vs back zone", "hallway spine
+with a wing on each side", "vestibule strip, then nave, then an accessory strip behind the pulpit"
+— tagging every resulting polygon with a real room type and returning an explicit intended door
+list, never "every leaf that happens to touch another leaf gets a door" (see `test/layout-rules.test.mjs`).
+Any `buildingKind` without a written program (e.g. `'commercial'`) still falls back to the original
+unlabelled recursive BSP split (`src/subdivide.js`): each cut goes perpendicular to the longer
+local axis of the current piece's own oriented bounding box (`obb()`), and every leaf becomes an
+undifferentiated room with a door to every adjacent leaf.
 
-Guaranteeing "every window lights a real room, not a corridor": this first pass doesn't generate
-dedicated circulation corridors at all (beyond the single entry foyer) — every BSP leaf is a room.
-That trivially satisfies the constraint today, but it's a known simplification, flagged here on
-purpose: a future version that adds real hallways must re-verify this invariant, not assume it
-still holds (`test/opening-consistency.test.mjs` is the regression test to run against that change).
+Guaranteeing "every window lights a real room, not a corridor" is still true either way — every
+polygon the planner or BSP produces becomes a real `rooms[]` entry before windows are assigned.
 
 ## What was reused vs. duplicated vs. re-derived from avioweave/buildings
 
@@ -117,10 +157,19 @@ still holds (`test/opening-consistency.test.mjs` is the regression test to run a
 
 ## Tests
 
-`npm test` runs `node --test test/*.test.mjs`: 19 tests, all passing, covering footprint-respecting
-subdivision for 3 shapes (rectangle, L-shape, twin-balcony church), door/window-to-room consistency
-for all 3, and determinism (identical output across repeated runs, and a changed seed changing the
-layout) for all 3 plus a manual-overrides-seed check.
+`npm test` runs `node --test test/*.test.mjs`: 45 tests, all passing — footprint-respecting
+subdivision for 3 base shapes (rectangle, L-shape, twin-balcony church), door/window-to-room
+consistency, determinism for 3 fixtures plus a manual-overrides-seed check, and
+`test/layout-rules.test.mjs`'s 26 tests asserting the actual architectural rules hold (entry =
+living room, kitchen adjacent, bedrooms reachable only via the hallway, vestibule buffers the
+nave, pews face the pulpit, accessory rooms sit behind the pulpit) across 5 fixtures, including
+two seeded specifically to exercise every optional feature at once.
+
+`test/browser-demo.mjs` (Playwright + headless Chromium, SwiftShader) loads `docs/index.html` and
+screenshots all 4 fixtures from a top-down camera, verifying the canvas actually rendered distinct
+colours (not a blank/flat frame) and dumping each generated room's type/area to `results.json` for
+inspection: `NODE_PATH=<path-to-playwright> node test/browser-demo.mjs <baseUrl> <outDir>` after
+serving the repo root with a plain HTTP server.
 
 ## License
 

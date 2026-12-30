@@ -34,7 +34,9 @@
     <label>Test fixture <select id="fixtureSel">
       <option value="rectangle-house">Rectangle house</option>
       <option value="l-shape-house">L-shape house</option>
+      <option value="rectangle-house-full-features">Rectangle house (all optional features)</option>
       <option value="church-twin-balcony" selected>Church (twin balcony)</option>
+      <option value="church-two-accessory-rooms">Church (two accessory rooms)</option>
     </select></label>
     <button id="regen">Regenerate (same seed)</button>
     <button id="newSeed">New random seed</button>
@@ -58,7 +60,7 @@ import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { generateFloorPlan, FIXTURES, buildFloorPlanMesh, CHURCH_GROUND_STUBS } from './src/index.js';
 
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 
 const scene = new THREE.Scene();
@@ -121,6 +123,7 @@ function regenerate() {
   const center = box.getCenter(new THREE.Vector3());
   window.__lastFootprintCenter = center;
   window.__lastFootprintSize = size;
+  window.__floorPlan = fp; // test/browser-demo.mjs reads this to verify room types/doors
   setCamera(document.querySelector('input[name=cam]:checked').value, fp, center, size);
 }
 
@@ -150,9 +153,21 @@ document.getElementById('regen').addEventListener('click', regenerate);
 document.getElementById('newSeed').addEventListener('click', () => { seedOverride = Math.floor(Math.random() * 1e9); regenerate(); });
 document.querySelectorAll('input[name=cam]').forEach((el) => el.addEventListener('change', regenerate));
 
+let running = true;
+window.demo = {
+  setFixture(key) { document.getElementById('fixtureSel').value = key; seedOverride = null; regenerate(); },
+  setSeed(n) { seedOverride = n; regenerate(); },
+  setCamera(mode) { document.querySelector(`input[name=cam][value=${mode}]`).checked = true; regenerate(); },
+  pause() { running = false; },
+  resume() { running = true; },
+  render() { renderer.render(scene, camera); },
+  getFloorPlan() { return window.__floorPlan; },
+  camera, renderer, controls,
+};
+
 resize();
 regenerate();
-(function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+(function loop() { controls.update(); if (running) renderer.render(scene, camera); requestAnimationFrame(loop); })();
 </script>
 </body>
 </html>

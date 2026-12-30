@@ -83,15 +83,31 @@ type FloorPlan = {
   buildingKind: string;
   footprint: { outer: [number, number][] };
   wallThickness: number;
-  rooms: { id: string; polygon: [number, number][]; area: number; center: [number, number]; tags: string[] }[];
+  rooms: { id: string; polygon: [number, number][]; area: number; center: [number, number]; tags: string[]; type?: string }[];
   doors: { a: string | 'exterior'; b: string; at: [number, number]; width: number; kind: 'interior' | 'exterior' }[];
   windows: { wallFace: number; position: number; width: number; confidence: string; roomId: string | null }[];
   openings: Opening[]; // echoed input, incl. merged seed+manual
   level1: { id: string; label: string; polygon: [number, number][]; level: 1; note: string }[];
-  meta: { algorithm: 'bsp-clip'; generator: string };
+  pews: { id: string; polygon: [number, number][]; facing: [number, number] }[]; // [] unless a church nave was planned
+  pulpit: { polygon: [number, number][]; facing: [number, number] } | null; // null unless a church nave was planned
+  meta: { algorithm: string; generator: string; layoutNotes: string[] };
 };
 ```
 
+`rooms[].type` is set whenever `buildingKind` is `'residential'` or `'institutional'` and a front
+door was found (the rule-based layout system in `src/layout.js` ran): one of `living_room`,
+`kitchen`, `hallway`, `bathroom`, `bedroom`, `master_bedroom`, `ensuite_bathroom`,
+`walk_in_closet`, `stairs` (residential) or `vestibule`, `nave`, `sacristy`, `bathroom`
+(institutional). `rooms[].tags` always includes `type` plus `foyer` on whichever room the front
+door opens into, and `lit-by-window` on any room a window lands in. `meta.algorithm` is
+`'rule-based-residential'`, `'rule-based-church'`, or `'bsp-clip'` (the old unlabelled fallback,
+used for any other `buildingKind` or when no front door could be placed) — check this field before
+assuming `rooms[].type` is present. `meta.layoutNotes` records judgment calls the planner made for
+this specific footprint (e.g. "stairs placed at the front end of the hallway" or "footprint too
+narrow for a real hallway strip; bedroom wing collapsed into one room").
+
 `windows[].roomId` is the contract guarantee this repo exists to keep: every known window ends up
 owned by a real room polygon in `rooms`, never left floating or assigned to a service corridor.
-`test/opening-consistency.test.mjs` asserts this for every fixture.
+`test/opening-consistency.test.mjs` asserts this for every fixture. `test/layout-rules.test.mjs`
+asserts the architectural rules themselves (entry room, kitchen adjacency, hallway-only bedroom
+access, vestibule buffering, pew/pulpit orientation, accessory-room placement).
