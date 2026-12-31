@@ -1,5 +1,5 @@
 {
-  "name": "@lewismoten/avioweave-interiors",
+  "name": "@avioweave/interiors",
   "version": "0.1.0",
   "description": "AvioWeave Interiors: procedurally generated, walkable building interiors for three.js, consistent with a building's real exterior footprint and known door/window positions. Part of the AvioWeave family.",
   "type": "module",
@@ -25,5 +25,6 @@
   "keywords": ["avioweave", "three", "threejs", "procedural", "buildings", "interiors", "floor-plan", "architecture"],
   "author": "Lewis Moten",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/avioweave/interiors.git" }
+  "repository": { "type": "git", "url": "git+https://github.com/avioweave/interiors.git" },
+  "homepage": "https://avioweave.github.io/interiors/"
 }
