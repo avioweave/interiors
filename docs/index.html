@@ -47,9 +47,12 @@
     <label><input type="radio" name="cam" value="walk"> Inside, walking through the front door</label>
   </fieldset>
   <output id="stats">Generating…</output>
-  <p class="lede">Status: a real BSP room subdivision runs client-side (src/subdivide.js); nothing here
-    is a static mockup. See <a href="FORMAT.md">FORMAT.md</a> and the repo README for what's a proof
-    of concept vs. a stub (balcony/pulpit boxes are labelled placeholders).</p>
+  <p class="lede">Status: real rule-based layout programs (src/layout.js) generate the residential and
+    church floor plans client-side — not a static mockup (other building kinds with no written
+    program still fall back to unlabelled BSP, src/subdivide.js). Pulpit and pew rows are real
+    generated geometry now; only the twin-balcony upper-level boxes remain labelled placeholders
+    for avioweave/religious-institutions. See <a href="FORMAT.md">FORMAT.md</a> and the repo
+    README for the full list of what's real vs. still a stub.</p>
 </aside>
 <main>
   <canvas id="scene"></canvas>
